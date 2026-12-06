@@ -1,0 +1,43 @@
+# Environment & secrets
+.env
+*.json
+!dashboards/looker_studio/dashboard_spec.json
+!mage/**/*.json
+credentials/
+keys/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+crash.log
+
+# Mage local runtime state
+mage/.mage_data/
+mage/mage_data/
+mage/.file_versions/
+mage/.ssh_tunnel/
+mage/charts/
+.mage_data/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

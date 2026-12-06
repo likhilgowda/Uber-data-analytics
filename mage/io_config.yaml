@@ -1,0 +1,5 @@
+version: 0.1.1
+default:
+  # Google Cloud credentials are read from environment variables (never hardcoded).
+  GOOGLE_SERVICE_ACC_KEY_FILEPATH: "{{ env_var('GOOGLE_APPLICATION_CREDENTIALS') }}"
+  GOOGLE_LOCATION: "{{ env_var('BIGQUERY_LOCATION', 'US') }}"

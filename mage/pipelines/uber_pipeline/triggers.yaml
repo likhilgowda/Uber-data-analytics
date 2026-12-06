@@ -1,0 +1,13 @@
+triggers:
+- description: Daily scheduled run at 2:00 AM UTC to ingest and transform NYC TLC Uber trip data.
+  envs: []
+  last_enabled_at: '2025-01-01 02:00:00'
+  name: daily_uber_etl_2am
+  pipeline_uuid: uber_pipeline
+  schedule_interval: 0 2 * * *
+  schedule_type: time
+  settings: {}
+  sla: null
+  start_time: '2025-01-01 02:00:00'
+  status: active
+  variables: {}

@@ -1,0 +1,98 @@
+blocks:
+- all_upstream_blocks_executed: true
+  color: null
+  configuration: {}
+  downstream_blocks:
+  - transform_uber_data
+  executor_config: null
+  executor_type: local_python
+  has_callback: false
+  language: python
+  name: load_uber_from_gcs
+  retry_config: null
+  status: not_executed
+  timeout: null
+  type: data_loader
+  upstream_blocks: []
+  uuid: load_uber_from_gcs
+- all_upstream_blocks_executed: false
+  color: null
+  configuration: {}
+  downstream_blocks:
+  - export_uber_to_bigquery
+  executor_config: null
+  executor_type: local_python
+  has_callback: false
+  language: python
+  name: transform_uber_data
+  retry_config: null
+  status: not_executed
+  timeout: null
+  type: transformer
+  upstream_blocks:
+  - load_uber_from_gcs
+  uuid: transform_uber_data
+- all_upstream_blocks_executed: false
+  color: null
+  configuration: {}
+  downstream_blocks:
+  - export_uber_to_bigquery_histogram_r1
+  executor_config: null
+  executor_type: local_python
+  has_callback: false
+  language: python
+  name: export_uber_to_bigquery
+  retry_config: null
+  status: updated
+  timeout: null
+  type: data_exporter
+  upstream_blocks:
+  - transform_uber_data
+  uuid: export_uber_to_bigquery
+cache_block_output_in_memory: false
+callbacks: []
+concurrency_config: {}
+conditionals: []
+created_at: null
+data_integration: null
+description: End-to-end NYC TLC Uber/Yellow Taxi ETL pipeline from GCS to BigQuery
+  star schema.
+executor_config: {}
+executor_count: 1
+executor_type: null
+extensions: {}
+name: uber_pipeline
+notification_config: {}
+remote_variables_dir: null
+retry_config: {}
+run_pipeline_in_one_process: false
+settings:
+  triggers: null
+spark_config: {}
+tags:
+- gcp
+- bigquery
+- nyc-tlc
+type: python
+uuid: uber_pipeline
+variables_dir: C:\Users\LIKHIL\.mage_data\mage
+widgets:
+- all_upstream_blocks_executed: false
+  color: null
+  configuration:
+    buckets: 10
+    chart_type: histogram
+    x: x
+  downstream_blocks: []
+  executor_config: null
+  executor_type: local_python
+  has_callback: false
+  language: python
+  name: export_uber_to_bigquery_histogram_r1
+  retry_config: null
+  status: updated
+  timeout: null
+  type: chart
+  upstream_blocks:
+  - export_uber_to_bigquery
+  uuid: export_uber_to_bigquery_histogram_r1

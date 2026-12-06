@@ -1,0 +1,6 @@
+project_id          = "your-gcp-project-id"
+region              = "us-central1"
+bq_location         = "US"
+dataset_id          = "uber_analytics"
+force_destroy       = true
+deletion_protection = false

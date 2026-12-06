@@ -1,0 +1,49 @@
+name: uber_pipeline
+description: End-to-end NYC TLC Uber/Yellow Taxi ETL pipeline from GCS to BigQuery star schema.
+type: python
+executor_type: local_python
+concurrency_config: {}
+retry_config:
+  retries: 1
+  delay: 10
+schedule:
+  name: daily_uber_etl_2am
+  schedule_type: time
+  schedule_interval: "0 2 * * *"
+  status: active
+  start_time: "2025-01-01 02:00:00"
+blocks:
+  - uuid: load_uber_from_gcs
+    name: load_uber_from_gcs
+    type: data_loader
+    language: python
+    upstream_blocks: []
+    downstream_blocks:
+      - transform_uber_data
+    file: data_loaders/load_uber_from_gcs.py
+    configuration:
+      data_provider: google_cloud_storage
+      source_blob: uber_data.csv
+      zone_blob: reference/taxi_zone_lookup.csv
+  - uuid: transform_uber_data
+    name: transform_uber_data
+    type: transformer
+    language: python
+    upstream_blocks:
+      - load_uber_from_gcs
+    downstream_blocks:
+      - export_uber_to_bigquery
+    file: transformers/transform_uber_data.py
+    configuration:
+      max_bad_ratio: 0.05
+  - uuid: export_uber_to_bigquery
+    name: export_uber_to_bigquery
+    type: data_exporter
+    language: python
+    upstream_blocks:
+      - transform_uber_data
+    downstream_blocks: []
+    file: data_exporters/export_uber_to_bigquery.py
+    configuration:
+      data_provider: bigquery
+      dataset: uber_analytics

@@ -1,0 +1,155 @@
+{
+  "dashboard_title": "Uber / NYC TLC Trip Analytics Dashboard",
+  "version": "1.0.0",
+  "data_source": {
+    "connector": "Google BigQuery",
+    "connection_type": "CUSTOM_SQL",
+    "project_id_param": "${GCP_PROJECT_ID}",
+    "dataset": "uber_analytics",
+    "billing_mode": "on_demand",
+    "custom_sql": "SELECT f.VendorID, f.pickup_date, dt.tpep_pickup_datetime, dt.tpep_dropoff_datetime, dt.pickup_hour, dt.pickup_day, dt.pickup_month, dt.pickup_year, dt.pickup_weekday, dt.pickup_weekday_name, pc.passenger_count, td.trip_distance, rc.RatecodeID, rc.rate_code_name, pt.payment_type, pt.payment_name, pl.LocationID AS pickup_location_id, pl.Borough AS pickup_borough, pl.Zone AS pickup_zone, pl.service_zone AS pickup_service_zone, dl.LocationID AS dropoff_location_id, dl.Borough AS dropoff_borough, dl.Zone AS dropoff_zone, f.store_and_fwd_flag, f.fare_amount, f.extra, f.mta_tax, f.tip_amount, f.tolls_amount, f.improvement_surcharge, f.total_amount, f.congestion_surcharge, f.trip_duration_minutes, f.average_speed_mph FROM `uber_analytics.fact_table` f INNER JOIN `uber_analytics.datetime_dim` dt ON f.datetime_id = dt.datetime_id INNER JOIN `uber_analytics.passenger_count_dim` pc ON f.passenger_count_id = pc.passenger_count_id INNER JOIN `uber_analytics.trip_distance_dim` td ON f.trip_distance_id = td.trip_distance_id INNER JOIN `uber_analytics.rate_code_dim` rc ON f.rate_code_id = rc.rate_code_id INNER JOIN `uber_analytics.payment_type_dim` pt ON f.payment_type_id = pt.payment_type_id INNER JOIN `uber_analytics.pickup_location_dim` pl ON f.pickup_location_id = pl.location_id INNER JOIN `uber_analytics.dropoff_location_dim` dl ON f.dropoff_location_id = dl.location_id"
+  },
+  "calculated_fields": [
+    {
+      "name": "Total Trips",
+      "formula": "COUNT(tpep_pickup_datetime)",
+      "type": "NUMBER",
+      "aggregation": "AUTO"
+    },
+    {
+      "name": "Total Revenue",
+      "formula": "SUM(total_amount)",
+      "type": "CURRENCY_USD",
+      "aggregation": "AUTO"
+    },
+    {
+      "name": "Avg Fare",
+      "formula": "AVG(fare_amount)",
+      "type": "CURRENCY_USD",
+      "aggregation": "AUTO"
+    },
+    {
+      "name": "Avg Trip Distance",
+      "formula": "AVG(trip_distance)",
+      "type": "NUMBER",
+      "aggregation": "AUTO"
+    },
+    {
+      "name": "Tip Percentage",
+      "formula": "SUM(tip_amount) / NULLIF(SUM(fare_amount), 0)",
+      "type": "PERCENT",
+      "aggregation": "AUTO"
+    },
+    {
+      "name": "Revenue per Mile",
+      "formula": "SUM(total_amount) / NULLIF(SUM(trip_distance), 0)",
+      "type": "CURRENCY_USD",
+      "aggregation": "AUTO"
+    },
+    {
+      "name": "Day Type",
+      "formula": "CASE WHEN pickup_weekday IN (5, 6) THEN \"Weekend\" ELSE \"Weekday\" END",
+      "type": "TEXT"
+    }
+  ],
+  "filters": [
+    {
+      "id": "filter_date_range",
+      "control_type": "DATE_RANGE_CONTROL",
+      "dimension": "pickup_date",
+      "label": "Pickup Date Range",
+      "default": "AUTO"
+    },
+    {
+      "id": "filter_pickup_zone",
+      "control_type": "DROP_DOWN_LIST",
+      "dimension": "pickup_zone",
+      "label": "Pickup Zone",
+      "multi_select": true
+    },
+    {
+      "id": "filter_payment_type",
+      "control_type": "DROP_DOWN_LIST",
+      "dimension": "payment_name",
+      "label": "Payment Type",
+      "multi_select": true
+    }
+  ],
+  "visuals": [
+    {
+      "id": "visual_1_kpi_cards",
+      "title": "Executive KPI Summary",
+      "chart_type": "SCORECARD_GROUP",
+      "cards": [
+        { "metric": "Total Trips", "format": "COMPACT_NUMBER" },
+        { "metric": "Total Revenue", "format": "CURRENCY_USD" },
+        { "metric": "Avg Fare", "format": "CURRENCY_USD" },
+        { "metric": "Avg Trip Distance", "format": "DECIMAL_2", "suffix": "mi" }
+      ],
+      "layout": { "row": 1, "col": 1, "width": 12, "height": 2 }
+    },
+    {
+      "id": "visual_2_revenue_by_payment_type",
+      "title": "Revenue by Payment Type",
+      "chart_type": "PIE_CHART",
+      "dimension": "payment_name",
+      "metric": "Total Revenue",
+      "sort": { "field": "Total Revenue", "direction": "DESC" },
+      "style": { "show_percentages": true, "legend_position": "RIGHT" },
+      "layout": { "row": 2, "col": 1, "width": 6, "height": 4 }
+    },
+    {
+      "id": "visual_3_trips_by_hour",
+      "title": "Trips by Hour of Day",
+      "chart_type": "LINE_CHART",
+      "dimension": "pickup_hour",
+      "metrics": ["Total Trips"],
+      "breakdown_dimension": "Day Type",
+      "sort": { "field": "pickup_hour", "direction": "ASC" },
+      "layout": { "row": 2, "col": 7, "width": 6, "height": 4 }
+    },
+    {
+      "id": "visual_4_top_10_pickup_zones",
+      "title": "Top 10 Pickup Zones",
+      "chart_type": "BAR_CHART",
+      "orientation": "HORIZONTAL",
+      "dimension": "pickup_zone",
+      "metric": "Total Trips",
+      "secondary_tooltip_metric": "Total Revenue",
+      "sort": { "field": "Total Trips", "direction": "DESC" },
+      "limit": 10,
+      "layout": { "row": 3, "col": 1, "width": 6, "height": 4 }
+    },
+    {
+      "id": "visual_5_trips_by_weekday",
+      "title": "Trips by Weekday",
+      "chart_type": "BAR_CHART",
+      "orientation": "VERTICAL",
+      "dimension": "pickup_weekday_name",
+      "metric": "Total Trips",
+      "sort": { "field": "pickup_weekday", "direction": "ASC" },
+      "layout": { "row": 3, "col": 7, "width": 6, "height": 4 }
+    },
+    {
+      "id": "visual_6_fare_vs_trip_distance",
+      "title": "Fare vs Trip Distance",
+      "chart_type": "SCATTER_CHART",
+      "x_axis": "trip_distance",
+      "y_axis": "fare_amount",
+      "color_dimension": "rate_code_name",
+      "size_metric": "total_amount",
+      "sample_limit": 5000,
+      "layout": { "row": 4, "col": 1, "width": 6, "height": 4 }
+    },
+    {
+      "id": "visual_7_revenue_by_rate_code",
+      "title": "Revenue by Rate Code",
+      "chart_type": "BAR_CHART",
+      "orientation": "VERTICAL",
+      "dimension": "rate_code_name",
+      "metric": "Total Revenue",
+      "sort": { "field": "Total Revenue", "direction": "DESC" },
+      "layout": { "row": 4, "col": 7, "width": 6, "height": 4 }
+    }
+  ]
+}

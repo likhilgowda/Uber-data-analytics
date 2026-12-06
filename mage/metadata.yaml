@@ -1,0 +1,10 @@
+name: uber_project
+project_type: standalone
+features:
+  add_new_block_v2: true
+  command_center: true
+  interactions: true
+help_improve_mage: false
+remote_variables_dir:
+variables_retention_period: '30d'
+project_uuid: 42c6d7ebcc824da3bb36f8b09ce7d2b0
