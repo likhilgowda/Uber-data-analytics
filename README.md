@@ -85,8 +85,11 @@ See [`docs/data_model.md`](docs/data_model.md) for the full dbt-style ERD diagra
 uber-data-analytics-gcp/
 ├── .env.example                           # Environment variable template (no secrets)
 ├── .gitignore
+├── .streamlit/
+│   └── config.toml                        # Streamlit dark theme configuration
 ├── pytest.ini
-├── requirements.txt
+├── requirements.txt                       # Core pipeline, tests, & Streamlit Cloud deps
+├── requirements-mage.txt                  # Optional Mage AI orchestrator dependencies
 ├── README.md
 ├── data/
 │   ├── uber_data.csv                      # 5,000 real NYC TLC Yellow Taxi rows (Jan 2023)
@@ -165,23 +168,32 @@ gcloud config set project YOUR_GCP_PROJECT_ID
 
 **Option B — Service Account JSON Key (Recommended for automation):**
 
+Replace `YOUR_GCP_PROJECT_ID` with your actual project ID (works in both Bash and PowerShell):
+
 ```bash
-export GCP_PROJECT_ID="your-gcp-project-id"
-export SA_NAME="uber-etl-runner"
-export SA_EMAIL="${SA_NAME}@${GCP_PROJECT_ID}.iam.gserviceaccount.com"
+gcloud services enable storage.googleapis.com bigquery.googleapis.com --project=YOUR_GCP_PROJECT_ID
 
-gcloud services enable storage.googleapis.com bigquery.googleapis.com --project="${GCP_PROJECT_ID}"
-gcloud iam service-accounts create "${SA_NAME}" --display-name="Uber Analytics ETL" --project="${GCP_PROJECT_ID}"
+gcloud iam service-accounts create uber-etl-runner \
+  --display-name="Uber Analytics ETL" \
+  --project=YOUR_GCP_PROJECT_ID
 
-for role in roles/storage.admin roles/bigquery.dataEditor roles/bigquery.jobUser; do
-  gcloud projects add-iam-policy-binding "${GCP_PROJECT_ID}" \
-    --member="serviceAccount:${SA_EMAIL}" --role="${role}"
-done
+gcloud projects add-iam-policy-binding YOUR_GCP_PROJECT_ID \
+  --member="serviceAccount:uber-etl-runner@YOUR_GCP_PROJECT_ID.iam.gserviceaccount.com" \
+  --role="roles/storage.admin"
 
-gcloud iam service-accounts keys create ~/.gcp/uber-etl-key.json --iam-account="${SA_EMAIL}"
+gcloud projects add-iam-policy-binding YOUR_GCP_PROJECT_ID \
+  --member="serviceAccount:uber-etl-runner@YOUR_GCP_PROJECT_ID.iam.gserviceaccount.com" \
+  --role="roles/bigquery.dataEditor"
+
+gcloud projects add-iam-policy-binding YOUR_GCP_PROJECT_ID \
+  --member="serviceAccount:uber-etl-runner@YOUR_GCP_PROJECT_ID.iam.gserviceaccount.com" \
+  --role="roles/bigquery.jobUser"
+
+gcloud iam service-accounts keys create uber-etl-key.json \
+  --iam-account=uber-etl-runner@YOUR_GCP_PROJECT_ID.iam.gserviceaccount.com
 ```
 
-Set `GCP_PROJECT_ID`, `GCS_BUCKET_RAW`, and (optionally) `GOOGLE_APPLICATION_CREDENTIALS` in `.env`.
+Move `uber-etl-key.json` outside the repo, then set `GCP_PROJECT_ID`, `GCS_BUCKET_RAW`, and `GOOGLE_APPLICATION_CREDENTIALS` in `.env`.
 
 ### 3. Provision GCP Infrastructure with Terraform
 
@@ -191,6 +203,7 @@ cp terraform.tfvars.example terraform.tfvars   # set your project_id
 terraform init
 terraform plan
 terraform apply
+cd ..
 ```
 
 ### 4. Ingest Raw Data to GCS
@@ -206,6 +219,8 @@ python -m src.ingest.upload_to_gcs --force-partition
 ### 5. Run the Mage AI Pipeline
 
 ```bash
+pip install -r requirements-mage.txt
+
 # Launch Mage UI at http://localhost:6789 (default login: admin@admin.com / admin)
 mage start mage
 
@@ -218,22 +233,30 @@ mage run mage uber_pipeline
 ### 6. Query BigQuery Analytics
 
 ```bash
-bq query --use_legacy_sql=false < sql/bigquery/top_pickup_zones.sql
-bq query --use_legacy_sql=false < sql/bigquery/revenue_by_payment_type.sql
-bq query --use_legacy_sql=false < sql/bigquery/average_trip_by_hour.sql
-bq query --use_legacy_sql=false < sql/bigquery/trip_distance_vs_fare.sql
-bq query --use_legacy_sql=false < sql/bigquery/peak_hours_weekday_vs_weekend.sql
+# macOS / Linux (Bash):
+bq query --project_id=YOUR_GCP_PROJECT_ID --use_legacy_sql=false < sql/bigquery/top_pickup_zones.sql
+bq query --project_id=YOUR_GCP_PROJECT_ID --use_legacy_sql=false < sql/bigquery/revenue_by_payment_type.sql
+bq query --project_id=YOUR_GCP_PROJECT_ID --use_legacy_sql=false < sql/bigquery/average_trip_by_hour.sql
+bq query --project_id=YOUR_GCP_PROJECT_ID --use_legacy_sql=false < sql/bigquery/trip_distance_vs_fare.sql
+bq query --project_id=YOUR_GCP_PROJECT_ID --use_legacy_sql=false < sql/bigquery/peak_hours_weekday_vs_weekend.sql
+
+# Windows (PowerShell):
+Get-Content sql/bigquery/top_pickup_zones.sql -Raw | bq query --project_id=YOUR_GCP_PROJECT_ID --use_legacy_sql=false
 ```
 
-### 7. Explore the Dashboards
+### 7. Explore & Deploy the Dashboards
 
 - **Looker Studio (Live Report):** [Open Uber / NYC TLC Trip Analytics Dashboard](https://lookerstudio.google.com/reporting/f2bb949b-21b9-4072-9a83-03d33de116fc/page/TlJ0C)
 - **Looker Studio Spec:** [`dashboards/looker_studio/dashboard_spec.md`](dashboards/looker_studio/dashboard_spec.md) & [`dashboard_spec.json`](dashboards/looker_studio/dashboard_spec.json)
 - **Looker (LookML) Code:** [`dashboards/looker/`](dashboards/looker/)
-- **Local Streamlit Dashboard:**
+- **Streamlit Dashboard (Local):**
   ```bash
   streamlit run dashboards/streamlit_app.py --server.port 8501
   ```
+- **Deploy to Streamlit Community Cloud:**
+  1. Go to [share.streamlit.io](https://share.streamlit.io/) -> **Create app** -> select `likhilgowda/Uber-data-analytics` (`main` branch).
+  2. Set **Main file path** to `dashboards/streamlit_app.py` and **Python version** to `3.11`.
+  3. Deploy immediately (uses `data/uber_data.csv` out-of-the-box, or add `[gcp_service_account]` + `GCP_PROJECT_ID` in **App Settings -> Secrets** to query live BigQuery).
 
 ---
 

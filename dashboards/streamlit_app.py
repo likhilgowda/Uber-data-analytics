@@ -53,65 +53,102 @@ WEEKDAY_ORDER = [
 ]
 
 
-@st.cache_data(ttl=600, show_spinner="Querying BigQuery star schema...")
+@st.cache_data(ttl=600, show_spinner="Loading analytics data...")
 def load_dashboard_data() -> Tuple[pd.DataFrame, str]:
     """Load the joined star-schema dataset from BigQuery (with local CSV fallback)."""
     project_id = os.getenv("GCP_PROJECT_ID", "myapplication-f978cfdd").strip()
     dataset_id = os.getenv("BIGQUERY_DATASET", "uber_analytics").strip()
+    use_local = os.getenv("USE_LOCAL_DATA", "false").strip().lower() == "true"
+
+    bq_credentials = None
+    try:
+        if "GCP_PROJECT_ID" in st.secrets:
+            project_id = str(st.secrets["GCP_PROJECT_ID"]).strip()
+        if "BIGQUERY_DATASET" in st.secrets:
+            dataset_id = str(st.secrets["BIGQUERY_DATASET"]).strip()
+        if "gcp_service_account" in st.secrets:
+            from google.oauth2 import service_account
+
+            bq_credentials = service_account.Credentials.from_service_account_info(
+                dict(st.secrets["gcp_service_account"])
+            )
+            use_local = False
+    except Exception:
+        pass
+
+    if not use_local:
+        try:
+            from google.cloud import bigquery
+
+            client = bigquery.Client(
+                project=project_id,
+                credentials=bq_credentials,
+                location="US",
+            )
+            query = f"""
+            SELECT
+                VendorID,
+                pickup_date,
+                tpep_pickup_datetime,
+                tpep_dropoff_datetime,
+                pickup_hour,
+                pickup_day,
+                pickup_month,
+                pickup_year,
+                pickup_weekday,
+                pickup_weekday_name,
+                passenger_count,
+                trip_distance,
+                RatecodeID,
+                rate_code_name,
+                payment_type,
+                payment_name,
+                pickup_location_id,
+                pickup_borough,
+                pickup_zone,
+                pickup_service_zone,
+                dropoff_location_id,
+                dropoff_borough,
+                dropoff_zone,
+                fare_amount,
+                extra,
+                mta_tax,
+                tip_amount,
+                tolls_amount,
+                improvement_surcharge,
+                total_amount,
+                congestion_surcharge,
+                trip_duration_minutes,
+                average_speed_mph
+            FROM `{project_id}.{dataset_id}.uber_analytics_dashboard_view`
+            """
+            rows = [dict(row) for row in client.query(query).result()]
+            if rows:
+                df = pd.DataFrame(rows)
+                df["pickup_date"] = pd.to_datetime(df["pickup_date"]).dt.date
+                df["day_type"] = df["pickup_weekday"].apply(
+                    lambda d: "Weekend" if d in (5, 6) else "Weekday"
+                )
+                return (
+                    df,
+                    f"Live BigQuery (`{project_id}.{dataset_id}.uber_analytics_dashboard_view`)",
+                )
+        except Exception:
+            pass
 
     try:
-        from google.cloud import bigquery
+        from src.transform.transformer import transform_uber_data
+    except ImportError:
+        import importlib.util
 
-        client = bigquery.Client(project=project_id, location="US")
-        query = f"""
-        SELECT
-            VendorID,
-            pickup_date,
-            tpep_pickup_datetime,
-            tpep_dropoff_datetime,
-            pickup_hour,
-            pickup_day,
-            pickup_month,
-            pickup_year,
-            pickup_weekday,
-            pickup_weekday_name,
-            passenger_count,
-            trip_distance,
-            RatecodeID,
-            rate_code_name,
-            payment_type,
-            payment_name,
-            pickup_location_id,
-            pickup_borough,
-            pickup_zone,
-            pickup_service_zone,
-            dropoff_location_id,
-            dropoff_borough,
-            dropoff_zone,
-            fare_amount,
-            extra,
-            mta_tax,
-            tip_amount,
-            tolls_amount,
-            improvement_surcharge,
-            total_amount,
-            congestion_surcharge,
-            trip_duration_minutes,
-            average_speed_mph
-        FROM `{project_id}.{dataset_id}.uber_analytics_dashboard_view`
-        """
-        rows = [dict(row) for row in client.query(query).result()]
-        if rows:
-            df = pd.DataFrame(rows)
-            df["pickup_date"] = pd.to_datetime(df["pickup_date"]).dt.date
-            df["day_type"] = df["pickup_weekday"].apply(
-                lambda d: "Weekend" if d in (5, 6) else "Weekday"
-            )
-            return df, f"Live BigQuery (`{project_id}.{dataset_id}.uber_analytics_dashboard_view`)"
-    except Exception as exc:
-        st.warning(f"BigQuery unavailable ({exc}); falling back to local CSV.")
-
-    from src.transform.transformer import transform_uber_data
+        spec = importlib.util.spec_from_file_location(
+            "uber_src_transform_transformer",
+            PROJECT_ROOT / "src" / "transform" / "transformer.py",
+        )
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        transform_uber_data = mod.transform_uber_data
 
     raw_df = pd.read_csv(PROJECT_ROOT / "data" / "uber_data.csv")
     zone_df = pd.read_csv(PROJECT_ROOT / "data" / "taxi_zone_lookup.csv")

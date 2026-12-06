@@ -1,5 +1,6 @@
 # Environment & secrets
 .env
+.streamlit/secrets.toml
 *.json
 !dashboards/looker_studio/dashboard_spec.json
 !mage/**/*.json
