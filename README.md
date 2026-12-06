@@ -1,52 +1,80 @@
-# Uber / NYC TLC Data Analytics Platform on GCP
+<div align="center">
+  <img src="docs/assets/logo.png" alt="Uber Data Analytics Logo" width="420" />
 
-An end-to-end, low-cost data engineering pipeline that ingests real NYC TLC Yellow Taxi / Uber trip records into **Google Cloud Storage (GCS)**, orchestrates data cleaning, quality validation, and star-schema modeling with **Mage AI**, provisions and stores the dimensional warehouse in **Google BigQuery** via **Terraform**, and powers a 7-visual executive dashboard in **Looker Studio**.
+  <h1>Uber / NYC TLC Data Analytics Platform on GCP</h1>
+
+  <p>
+    <strong>An end-to-end cloud data engineering pipeline transforming raw NYC TLC Yellow Taxi trip records into a BigQuery star schema, orchestrated by Mage AI, provisioned with Terraform, and visualized in Looker Studio.</strong>
+  </p>
+
+  <p>
+    <img src="https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white" alt="Python 3.11" />
+    <img src="https://img.shields.io/badge/Google%20BigQuery-Warehouse-4285F4?logo=googlebigquery&logoColor=white" alt="BigQuery" />
+    <img src="https://img.shields.io/badge/Google%20Cloud%20Storage-Raw%20Layer-4285F4?logo=googlecloudstorage&logoColor=white" alt="GCS" />
+    <img src="https://img.shields.io/badge/Mage%20AI-Orchestration-6B4FBB" alt="Mage AI" />
+    <img src="https://img.shields.io/badge/Terraform-IaC-7B42BC?logo=terraform&logoColor=white" alt="Terraform" />
+    <img src="https://img.shields.io/badge/Looker%20Studio-BI%20Dashboard-4285F4?logo=looker&logoColor=white" alt="Looker Studio" />
+  </p>
+
+  <p>
+    <a href="https://lookerstudio.google.com/reporting/f2bb949b-21b9-4072-9a83-03d33de116fc/page/TlJ0C"><strong>Live Looker Studio Dashboard</strong></a>
+    &nbsp;•&nbsp;
+    <a href="docs/data_model.md"><strong>Star Schema Data Model</strong></a>
+    &nbsp;•&nbsp;
+    <a href="dashboards/looker_studio/dashboard_spec.md"><strong>Dashboard Spec</strong></a>
+    &nbsp;•&nbsp;
+    <a href="sql/bigquery/"><strong>BigQuery SQL</strong></a>
+  </p>
+</div>
 
 ---
 
-## Architecture Diagram
+## Architecture & Pipeline Flow
+
+![End-to-End Uber Data Analytics Pipeline Architecture](docs/assets/architecture_flow.jpg)
+
+| Stage | Component | Responsibility |
+|---|---|---|
+| **1. Data Source** | `data/uber_data.csv`, `data/taxi_zone_lookup.csv` | 5,000 real NYC TLC Yellow Taxi trip records (Jan 2023) + 265 official NYC taxi zones |
+| **2. Ingestion & Storage** | `src/ingest/upload_to_gcs.py` -> **GCS Standard** | Uploads raw CSV to `gs://<project>-uber-raw/uber_data.csv` with automatic `year=YYYY/month=MM` partitioning for large files |
+| **3. Orchestration & ETL** | **Mage AI** (`mage/pipelines/uber_pipeline.yaml`) | Scheduled daily at `02:00 AM UTC` (`0 2 * * *`); parses timestamps, deduplicates, enforces a **5% bad-row quality gate**, and models the star schema |
+| **4. Data Warehouse** | **Google BigQuery** (`uber_analytics`) | Star schema (`fact_table` + 7 dimension tables + `uber_analytics_dashboard_view`), partitioned by `pickup_date` and clustered by `pickup_location_id` |
+| **5. SQL Analytics** | `sql/bigquery/*.sql` | Analytical queries for top pickup zones, payment revenue split, hourly demand, distance-vs-fare correlation, and weekday vs. weekend peaks |
+| **6. Visualization** | **Looker Studio** / **LookML** / **Streamlit** | 7-visual executive dashboard + 3 interactive filters (`pickup_date`, `pickup_zone`, `payment_name`) |
+
+---
+
+## Key Metrics (Verified Live in BigQuery & Looker Studio)
+
+- **Validated Trips (`fact_table`):** `4,780` rows (`220` bad rows rejected = `4.40%` <= `5.00%` threshold)
+- **Total Revenue:** `$130,510.79`
+- **Average Fare:** `$18.51` | **Average Trip Distance:** `3.35 mi`
+- **Top Pickup Zone:** JFK Airport (`246` trips, `$19,206.17` revenue)
+- **Payment Split:** Credit Card `84.4%` (`$110,152.54`) vs. Cash `15.0%` (`$19,538.55`)
+
+---
+
+## Star Schema (`uber_analytics`)
+
+See [`docs/data_model.md`](docs/data_model.md) for the full dbt-style ERD diagram and column dictionary.
 
 ```text
-+------------------------+       +-----------------------------------+
-|  NYC TLC Open Data     |       |  Local Python Ingestion           |
-|  data/uber_data.csv    | ----> |  src/ingest/upload_to_gcs.py      |
-|  taxi_zone_lookup.csv  |       |  (Year/Month partitioning if big) |
-+------------------------+       +-----------------+-----------------+
-                                                   |
-                                                   v
-                                 +-----------------------------------+
-                                 |  Google Cloud Storage (Standard)  |
-                                 |  gs://<project>-uber-raw/         |
-                                 +-----------------+-----------------+
-                                                   |
-                                                   v
-+--------------------------------------------------------------------+
-|  Mage AI (Local Orchestrator @ http://localhost:6789)              |
-|  Schedule: Daily at 02:00 AM UTC (0 2 * * *)                       |
-|                                                                    |
-|  [load_uber_from_gcs] --> [transform_uber_data] --> [export_to_bq] |
-|   (GCS CSV Loader)         (Pandas Star Schema +     (BigQuery     |
-|                             5% Bad-Row Quality Gate)  Loader)      |
-+--------------------------------------------------+-----------------+
-                                                   |
-                                                   v
-+--------------------------------------------------------------------+
-|  Google BigQuery Warehouse (`uber_analytics`)                      |
-|  Provisioned by Terraform (`terraform/main.tf`)                    |
-|                                                                    |
-|  Dimensions: datetime_dim, passenger_count_dim, trip_distance_dim, |
-|              rate_code_dim, payment_type_dim, pickup_location_dim, |
-|              dropoff_location_dim                                  |
-|  Fact Table: fact_table (PARTITION BY pickup_date,                 |
-|                          CLUSTER BY pickup_location_id)            |
-+--------------------------------------------------+-----------------+
-                                                   |
-                                                   v
-                                 +-----------------------------------+
-                                 |  Looker Studio Dashboard          |
-                                 |  7 Visuals + 3 Global Filters     |
-                                 |  (dashboards/looker_studio/)      |
-                                 +-----------------------------------+
+                       +-----------------------+
+                       |     datetime_dim      |
+                       +-----------+-----------+
+                                   |
++---------------------+            |            +-----------------------+
+| passenger_count_dim +----+       |       +----+     rate_code_dim     |
++---------------------+    |       |       |    +-----------------------+
+                           v       v       v
++---------------------+  +-------------------+  +-----------------------+
+|  trip_distance_dim  +->|    fact_table     |<-+   payment_type_dim    |
++---------------------+  +---+-----------+---+  +-----------------------+
+                             ^           ^
+                             |           |
+           +-----------------+--+     +--+------------------+
+           | pickup_location_dim|     |dropoff_location_dim |
+           +--------------------+     +---------------------+
 ```
 
 ---
@@ -55,149 +83,117 @@ An end-to-end, low-cost data engineering pipeline that ingests real NYC TLC Yell
 
 ```text
 uber-data-analytics-gcp/
-├── .env.example
+├── .env.example                           # Environment variable template (no secrets)
 ├── .gitignore
-├── README.md
 ├── pytest.ini
 ├── requirements.txt
+├── README.md
 ├── data/
-│   ├── uber_data.csv                  # 5,000 real NYC TLC Yellow Taxi rows (Jan 2023)
-│   └── taxi_zone_lookup.csv           # Official NYC TLC Taxi Zone lookup (265 zones)
+│   ├── uber_data.csv                      # 5,000 real NYC TLC Yellow Taxi rows (Jan 2023)
+│   └── taxi_zone_lookup.csv               # Official NYC TLC Taxi Zone lookup (265 zones)
 ├── docs/
-│   └── data_model.md                  # dbt-style star schema ERD & column dictionary
+│   ├── assets/
+│   │   ├── logo.png
+│   │   └── architecture_flow.jpg
+│   └── data_model.md                      # Star schema ERD & column dictionary
 ├── dashboards/
-│   ├── streamlit_app.py               # Optional local interactive dashboard (BigQuery + CSV)
-│   ├── looker/                        # LookML model, view, and dashboard-as-code
+│   ├── streamlit_app.py                   # Optional local interactive dashboard
+│   ├── looker/                            # LookML model, view, and dashboard-as-code
 │   │   ├── uber_analytics.model.lkml
 │   │   ├── uber_analytics_dashboard_view.view.lkml
 │   │   └── uber_trip_analytics.dashboard.lookml
 │   └── looker_studio/
-│       ├── dashboard_spec.json        # Machine-readable dashboard specification
-│       └── dashboard_spec.md          # Visual specs, Custom SQL, & import steps
+│       ├── dashboard_spec.json            # Looker Studio dashboard specification
+│       └── dashboard_spec.md              # Visual definitions, Custom SQL, & setup guide
 ├── mage/
-│   ├── io_config.yaml                 # Env-var-driven GCP auth config
-│   ├── metadata.yaml                  # Mage project metadata (uber_project)
-│   ├── data_loaders/
-│   │   └── load_uber_from_gcs.py
-│   ├── transformers/
-│   │   └── transform_uber_data.py
-│   ├── data_exporters/
-│   │   └── export_uber_to_bigquery.py
+│   ├── io_config.yaml                     # Env-var-driven GCP credentials config
+│   ├── metadata.yaml                      # Mage project metadata (uber_project)
+│   ├── data_loaders/load_uber_from_gcs.py
+│   ├── transformers/transform_uber_data.py
+│   ├── data_exporters/export_uber_to_bigquery.py
 │   └── pipelines/
-│       ├── uber_pipeline.yaml         # Pipeline definition + 2 AM daily schedule
+│       ├── uber_pipeline.yaml             # Pipeline DAG + 2:00 AM daily schedule
 │       └── uber_pipeline/
 │           ├── metadata.yaml
 │           └── triggers.yaml
-├── sql/
-│   └── bigquery/
-│       ├── create_tables.sql
-│       ├── top_pickup_zones.sql
-│       ├── revenue_by_payment_type.sql
-│       ├── average_trip_by_hour.sql
-│       ├── trip_distance_vs_fare.sql
-│       └── peak_hours_weekday_vs_weekend.sql
+├── sql/bigquery/
+│   ├── create_tables.sql                  # BigQuery DDL for dims & fact_table
+│   ├── top_pickup_zones.sql
+│   ├── revenue_by_payment_type.sql
+│   ├── average_trip_by_hour.sql
+│   ├── trip_distance_vs_fare.sql
+│   └── peak_hours_weekday_vs_weekend.sql
 ├── src/
-│   ├── ingest/
-│   │   └── upload_to_gcs.py           # Raw CSV -> GCS uploader (with year/month partitioning)
-│   └── transform/
-│       └── transformer.py             # Cleaning, quality checks, and star schema builder
+│   ├── ingest/upload_to_gcs.py            # Raw CSV -> GCS uploader with year/month partitioning
+│   └── transform/transformer.py           # Data cleaning, quality checks, & star schema builder
 ├── terraform/
-│   ├── main.tf                        # GCS buckets, BigQuery dataset & star-schema tables
+│   ├── main.tf                            # GCS buckets, BigQuery dataset, & star-schema tables
 │   ├── outputs.tf
 │   ├── terraform.tfvars.example
 │   └── variables.tf
 └── tests/
-    └── test_transform.py              # Pytest unit & integration tests
+    └── test_transform.py                  # Unit & end-to-end pipeline tests
 ```
 
 ---
 
-## 1. Local Setup
+## Quickstart & Deployment
+
+### 1. Local Environment Setup
 
 ```bash
-cd uber-data-analytics-gcp
-python -m venv .venv
+git clone https://github.com/likhilgowda/Uber-data-analytics.git
+cd Uber-data-analytics
 
-# Windows (PowerShell):
-.\.venv\Scripts\Activate.ps1
-# macOS / Linux:
-# source .venv/bin/activate
+python -m venv .venv
+# Windows (PowerShell): .\.venv\Scripts\Activate.ps1
+# macOS / Linux:        source .venv/bin/activate
 
 pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edit `.env` with your `GCP_PROJECT_ID`, `GCS_BUCKET_RAW`, and `GOOGLE_APPLICATION_CREDENTIALS` path. Never commit `.env` or JSON key files.
+### 2. GCP Authentication (Service Account or ADC)
 
----
+**Option A — Application Default Credentials (Quickest for local dev):**
 
-## 2. Create a GCP Service Account
+```bash
+gcloud auth login
+gcloud auth application-default login
+gcloud config set project YOUR_GCP_PROJECT_ID
+```
 
-Run the following `gcloud` commands (or create via **IAM & Admin -> Service Accounts** in the GCP Console):
+**Option B — Service Account JSON Key (Recommended for automation):**
 
 ```bash
 export GCP_PROJECT_ID="your-gcp-project-id"
 export SA_NAME="uber-etl-runner"
 export SA_EMAIL="${SA_NAME}@${GCP_PROJECT_ID}.iam.gserviceaccount.com"
 
-# 1. Enable required APIs
 gcloud services enable storage.googleapis.com bigquery.googleapis.com --project="${GCP_PROJECT_ID}"
+gcloud iam service-accounts create "${SA_NAME}" --display-name="Uber Analytics ETL" --project="${GCP_PROJECT_ID}"
 
-# 2. Create the service account
-gcloud iam service-accounts create "${SA_NAME}" \
-  --display-name="Uber Analytics ETL Service Account" \
-  --project="${GCP_PROJECT_ID}"
+for role in roles/storage.admin roles/bigquery.dataEditor roles/bigquery.jobUser; do
+  gcloud projects add-iam-policy-binding "${GCP_PROJECT_ID}" \
+    --member="serviceAccount:${SA_EMAIL}" --role="${role}"
+done
 
-# 3. Grant least-privilege Storage + BigQuery roles
-gcloud projects add-iam-policy-binding "${GCP_PROJECT_ID}" \
-  --member="serviceAccount:${SA_EMAIL}" \
-  --role="roles/storage.admin"
-
-gcloud projects add-iam-policy-binding "${GCP_PROJECT_ID}" \
-  --member="serviceAccount:${SA_EMAIL}" \
-  --role="roles/bigquery.dataEditor"
-
-gcloud projects add-iam-policy-binding "${GCP_PROJECT_ID}" \
-  --member="serviceAccount:${SA_EMAIL}" \
-  --role="roles/bigquery.jobUser"
-
-# 4. Download JSON key to a secure location outside the repo
-mkdir -p ~/.gcp
-gcloud iam service-accounts keys create ~/.gcp/uber-etl-key.json \
-  --iam-account="${SA_EMAIL}"
+gcloud iam service-accounts keys create ~/.gcp/uber-etl-key.json --iam-account="${SA_EMAIL}"
 ```
 
-Update `.env`:
+Set `GCP_PROJECT_ID`, `GCS_BUCKET_RAW`, and (optionally) `GOOGLE_APPLICATION_CREDENTIALS` in `.env`.
 
-```ini
-GCP_PROJECT_ID=your-gcp-project-id
-GCS_BUCKET_RAW=your-gcp-project-id-uber-raw
-GOOGLE_APPLICATION_CREDENTIALS=/home/<user>/.gcp/uber-etl-key.json
-```
-
----
-
-## 3. Deploy GCP Infrastructure with Terraform
+### 3. Provision GCP Infrastructure with Terraform
 
 ```bash
 cd terraform
-cp terraform.tfvars.example terraform.tfvars
-# Update project_id in terraform.tfvars
-
+cp terraform.tfvars.example terraform.tfvars   # set your project_id
 terraform init
 terraform plan
 terraform apply
 ```
 
-This provisions:
-- `gs://<project_id>-uber-raw` (GCS Standard bucket with 90-day Nearline lifecycle)
-- `gs://<project_id>-uber-processed` (GCS Standard staging bucket)
-- BigQuery dataset `uber_analytics`
-- All 7 dimension tables + `fact_table` (daily partitioned on `pickup_date`, clustered on `pickup_location_id`)
-
----
-
-## 4. Upload Raw Data to GCS
+### 4. Ingest Raw Data to GCS
 
 ```bash
 # Single file upload -> gs://<project>-uber-raw/uber_data.csv
@@ -207,37 +203,19 @@ python -m src.ingest.upload_to_gcs
 python -m src.ingest.upload_to_gcs --force-partition
 ```
 
-Files larger than `GCS_PARTITION_THRESHOLD_MB` (default `100` MB) are automatically chunked and partitioned by `year=YYYY/month=MM`.
-
----
-
-## 5. Run the Mage AI Pipeline Locally
-
-Running Mage locally avoids cloud VM costs while orchestrating GCS -> BigQuery end-to-end:
+### 5. Run the Mage AI Pipeline
 
 ```bash
-# From the repository root:
-# Option A (pointing Mage directly at the project folder):
+# Launch Mage UI at http://localhost:6789 (default login: admin@admin.com / admin)
 mage start mage
 
-# Option B (using the exact `uber_project` name via symlink or directory):
-# On Linux/macOS: ln -s mage uber_project && mage start uber_project
-# On Windows (PowerShell): New-Item -ItemType Junction -Path uber_project -Target mage; mage start uber_project
-mage start uber_project
+# Or execute the full DAG directly from the CLI
+mage run mage uber_pipeline
 ```
 
-1. Open **`http://localhost:6789`** in your browser.
-2. Navigate to **Pipelines** -> **`uber_pipeline`**.
-3. Inspect the 3-block DAG: `load_uber_from_gcs` -> `transform_uber_data` -> `export_uber_to_bigquery`.
-4. Click **Run@once** to execute immediately, or rely on the active **`daily_uber_etl_2am`** trigger (`0 2 * * *`).
+> **Windows Note:** Use **Triggers -> Run@once** in the Mage UI or `mage run mage uber_pipeline` (Mage's interactive notebook cell Play button has an upstream Windows backslash escaping bug). For a GCP-free dry run, set `USE_LOCAL_DATA=true` and `DRY_RUN=true` in `.env`.
 
-> **Local dry-run without GCP credentials**: Set `USE_LOCAL_DATA=true` and `DRY_RUN=true` in `.env` to execute the loader and transformer against `data/uber_data.csv`.
-
----
-
-## 6. Query BigQuery
-
-Use the **BigQuery Studio** SQL Workspace or `bq query` CLI with the scripts in [`sql/bigquery/`](./sql/bigquery/):
+### 6. Query BigQuery Analytics
 
 ```bash
 bq query --use_legacy_sql=false < sql/bigquery/top_pickup_zones.sql
@@ -247,15 +225,11 @@ bq query --use_legacy_sql=false < sql/bigquery/trip_distance_vs_fare.sql
 bq query --use_legacy_sql=false < sql/bigquery/peak_hours_weekday_vs_weekend.sql
 ```
 
-See [`docs/data_model.md`](./docs/data_model.md) for the star schema diagram and table definitions.
+### 7. Explore the Dashboards
 
----
-
-## 7. Open the Dashboards
-
-- **Live Looker Studio Dashboard:** https://lookerstudio.google.com/reporting/f2bb949b-21b9-4072-9a83-03d33de116fc/page/TlJ0C
-- **Looker Studio Spec:** Follow [`dashboards/looker_studio/dashboard_spec.md`](./dashboards/looker_studio/dashboard_spec.md) and [`dashboards/looker_studio/dashboard_spec.json`](./dashboards/looker_studio/dashboard_spec.json) to recreate or customize the 7 visuals and 3 global filters (`pickup_date`, `pickup_zone`, `payment_name`).
-- **Looker (LookML) Code:** [`dashboards/looker/`](./dashboards/looker/) contains `.model.lkml`, `.view.lkml`, and `.dashboard.lookml` definitions.
+- **Looker Studio (Live Report):** [Open Uber / NYC TLC Trip Analytics Dashboard](https://lookerstudio.google.com/reporting/f2bb949b-21b9-4072-9a83-03d33de116fc/page/TlJ0C)
+- **Looker Studio Spec:** [`dashboards/looker_studio/dashboard_spec.md`](dashboards/looker_studio/dashboard_spec.md) & [`dashboard_spec.json`](dashboards/looker_studio/dashboard_spec.json)
+- **Looker (LookML) Code:** [`dashboards/looker/`](dashboards/looker/)
 - **Local Streamlit Dashboard:**
   ```bash
   streamlit run dashboards/streamlit_app.py --server.port 8501
@@ -263,22 +237,22 @@ See [`docs/data_model.md`](./docs/data_model.md) for the star schema diagram and
 
 ---
 
-## 8. Cost Estimate (Low-Cost / Sandbox Friendly)
+## Cost Estimate (Low-Cost / Sandbox Friendly)
 
-| Service | Tier / Configuration | Free Tier Allowance | Estimated Monthly Cost (Sample / 1M rows) |
-|---|---|---|---|
-| **Google Cloud Storage** | Standard (`us-central1`) | 5 GB/month (Always Free in `us-east1`/`us-west1`/`us-central1`) | **\$0.00** (or ~\$0.02/GB/mo beyond free tier) |
-| **BigQuery Storage** | On-demand active storage | First 10 GB/month free | **\$0.00** (~5 MB for sample, ~150 MB for 1M rows) |
-| **BigQuery Queries** | On-demand (partitioned + clustered) | First 1 TB scanned/month free (Sandbox & standard billing) | **\$0.00** (partition pruning keeps scans in MBs) |
-| **Mage AI Orchestration** | Local Docker / Python (`localhost:6789`) | Runs on developer workstation | **\$0.00** (no GCE VM required) |
-| **Looker Studio** | Standard BI | Free with Google account | **\$0.00** |
-
-**Total estimated cost for development & portfolio workloads: \$0.00/month** within GCP free tier limits.
+| Service | Configuration | Free Tier Allowance | Monthly Cost (Dev / Sample) |
+|---|---|---|---:|
+| **Google Cloud Storage** | Standard (`us-central1`) | 5 GB Always Free | $0.00 |
+| **BigQuery Storage** | On-demand active storage | First 10 GB/month free | $0.00 |
+| **BigQuery Queries** | Partitioned + clustered on-demand | First 1 TB scanned/month free | $0.00 |
+| **Mage AI** | Local execution (`localhost:6789`) | Runs locally (no GCE VM) | $0.00 |
+| **Looker Studio** | Standard BI | Free with Google account | $0.00 |
 
 ---
 
-## 9. Run Tests
+## Testing & Verification
 
 ```bash
 pytest -v
 ```
+
+Covers datetime parsing, rate code & payment mappings, trip duration/speed calculations, duplicate & zero-passenger removal, 24-hour duration & 5% quality-gate failure rules, mocked GCS partitioned uploads, Looker Studio spec validation, and end-to-end Mage block execution against `data/uber_data.csv` (**10/10 tests passing**).
