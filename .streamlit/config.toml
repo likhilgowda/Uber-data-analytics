@@ -4,3 +4,6 @@ primaryColor = "#65D41E"
 backgroundColor = "#0E1117"
 secondaryBackgroundColor = "#161B22"
 textColor = "#FAFAFA"
+
+[client]
+showErrorDetails = false

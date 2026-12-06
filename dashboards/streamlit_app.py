@@ -6,15 +6,19 @@ and renders the 7 visuals and 3 filters defined in `dashboards/looker_studio/das
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
+from datetime import date
 from pathlib import Path
-from typing import Tuple
+from typing import Any, Tuple
 
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 from dotenv import load_dotenv
+
+logger = logging.getLogger("dashboards.streamlit_app")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -192,9 +196,29 @@ def load_dashboard_data() -> Tuple[pd.DataFrame, str]:
     return df, "Local CSV (`data/uber_data.csv`)"
 
 
-def main() -> None:
+def _normalize_date_range(
+    selection: Any, min_date: date, max_date: date
+) -> Tuple[date, date]:
+    """Normalize `st.date_input` return values (single date, 1-tuple, or 2-tuple)."""
+    if isinstance(selection, (tuple, list)):
+        if len(selection) >= 2:
+            start_dt = pd.to_datetime(selection[0]).date()
+            end_dt = pd.to_datetime(selection[1]).date()
+            return (start_dt, end_dt) if start_dt <= end_dt else (end_dt, start_dt)
+        if len(selection) == 1:
+            single = pd.to_datetime(selection[0]).date()
+            return single, single
+        return min_date, max_date
+    if selection is None:
+        return min_date, max_date
+    single = pd.to_datetime(selection).date()
+    return single, single
+
+
+def _render_dashboard() -> None:
     """Render the interactive dashboard."""
     df, source_label = load_dashboard_data()
+    df["pickup_date"] = pd.to_datetime(df["pickup_date"]).dt.date
 
     st.title("🚕 Uber / NYC TLC Trip Analytics Dashboard")
     st.caption(f"Data source: {source_label}")
@@ -211,10 +235,7 @@ def main() -> None:
         min_value=min_date,
         max_value=max_date,
     )
-    if isinstance(date_selection, tuple) and len(date_selection) == 2:
-        start_date, end_date = date_selection
-    else:
-        start_date = end_date = date_selection
+    start_date, end_date = _normalize_date_range(date_selection, min_date, max_date)
 
     zones = sorted(df["pickup_zone"].dropna().unique().tolist())
     selected_zones = st.sidebar.multiselect(
@@ -344,15 +365,17 @@ def main() -> None:
     col5, col6 = st.columns(2)
 
     with col5:
-        scatter_df = filtered.head(5000)
+        scatter_df = filtered.head(5000).copy()
+        scatter_df["marker_size"] = scatter_df["total_amount"].clip(lower=0.01)
         fig_scatter = px.scatter(
             scatter_df,
             x="trip_distance",
             y="fare_amount",
             color="rate_code_name",
-            size="total_amount",
+            size="marker_size",
             opacity=0.65,
             title="Fare vs Trip Distance",
+            hover_data={"total_amount": ":$.2f", "marker_size": False},
             labels={
                 "trip_distance": "Trip Distance (mi)",
                 "fare_amount": "Fare Amount ($)",
@@ -378,6 +401,18 @@ def main() -> None:
 
     with st.expander("Preview BigQuery Star-Schema Records (First 20 Rows)"):
         st.dataframe(filtered.head(20), use_container_width=True)
+
+
+def main() -> None:
+    """Run the dashboard behind a clean user-facing error boundary."""
+    try:
+        _render_dashboard()
+    except Exception:
+        logger.exception("Unhandled error rendering Uber Analytics Dashboard")
+        st.error(
+            "Unable to display the dashboard right now. "
+            "Please reset your filters or refresh the page."
+        )
 
 
 if __name__ == "__main__":

@@ -234,3 +234,27 @@ def test_looker_studio_spec_json_is_valid() -> None:
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     assert len(spec["visuals"]) == 7
     assert len(spec["filters"]) == 3
+
+
+def test_streamlit_date_range_normalization() -> None:
+    from datetime import date
+
+    from dashboards.streamlit_app import _normalize_date_range
+
+    min_d = date(2023, 1, 1)
+    max_d = date(2023, 1, 31)
+
+    assert _normalize_date_range((date(2023, 1, 5), date(2023, 1, 10)), min_d, max_d) == (
+        date(2023, 1, 5),
+        date(2023, 1, 10),
+    )
+    assert _normalize_date_range((date(2023, 1, 5),), min_d, max_d) == (
+        date(2023, 1, 5),
+        date(2023, 1, 5),
+    )
+    assert _normalize_date_range((), min_d, max_d) == (min_d, max_d)
+    assert _normalize_date_range(date(2023, 1, 8), min_d, max_d) == (
+        date(2023, 1, 8),
+        date(2023, 1, 8),
+    )
+    assert _normalize_date_range(None, min_d, max_d) == (min_d, max_d)
